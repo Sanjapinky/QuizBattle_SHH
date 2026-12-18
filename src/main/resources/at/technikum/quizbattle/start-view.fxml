@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox alignment="CENTER" prefHeight="600" prefWidth="800" spacing="15" xmlns="http://javafx.com/javafx/17.0.12" xmlns:fx="http://javafx.com/fxml/1" fx:controller="at.technikum.quizbattle.controller.StartController">
+
+   <Label style="-fx-font-size: 30px; -fx-font-weight: bold;" text="QuizBattle" />
+
+   <Label text="Spielername" />
+
+   <TextField fx:id="playerNameField" maxWidth="250" promptText="Name eingeben" />
+
+   <Label text="Server-IP-Adresse" />
+
+   <TextField fx:id="serverIpField" maxWidth="250" />
+
+   <Label text="Port" />
+
+   <TextField fx:id="portField" maxWidth="250" />
+
+   <Button fx:id="connectButton" onAction="#onConnectButtonClick" text="Verbinden" />
+
+   <Button fx:id="startButton" onAction="#onStartButtonClick" text="Quiz starten" />
+
+   <Button fx:id="createQuestionButton" text="Quizfrage erstellen" />
+
+   <Label fx:id="statusLabel" text="Nicht verbunden" />
+
+</VBox>
