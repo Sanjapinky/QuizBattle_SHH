@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox alignment="CENTER" prefHeight="600" prefWidth="800" spacing="15" xmlns="http://javafx.com/javafx/17.0.12" xmlns:fx="http://javafx.com/fxml/1" fx:controller="at.technikum.quizbattle.controller.ResultController">
+    <Label text="Spiel beendet!" style="-fx-font-size: 30px; -fx-font-weight: bold;"/>
+
+    <Label fx:id="winnerLabel" text="Gewinner" style="-fx-font-size: 24px; -fx-font-weight: bold;" />
+
+    <Label fx:id="scoreLabel" text="Punkte" style="-fx-font-size: 20px;" />
+
+    <Separator maxWidth="400" />
+
+    <Label text="Spielergebnisse" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
+
+    <Label fx:id="rankingLabel" text="Ergebnisse" />
+
+    <Button text="Zurück zum Startmenü" onAction="#onBackButtonClick" />
+
+    <Label fx:id="statusLabel" />
+
+
+
+</VBox>
