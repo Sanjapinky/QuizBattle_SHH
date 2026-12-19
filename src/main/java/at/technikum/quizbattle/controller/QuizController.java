@@ -67,8 +67,8 @@ public class QuizController {
                 "Java Variable Method",
                 "Java Visual Manager",
                 "Java Verified Module");
-        updateScore(3);
-        updateProgress(4, 5);
+        updateScore(0);
+        updateProgress(1, 5);
     }
 
     /**
