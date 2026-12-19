@@ -1,6 +1,8 @@
 package at.technikum.quizbattle.controller;
 
 import at.technikum.quizbattle.Main;
+import at.technikum.quizbattle.network.QuizClient;
+import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -69,30 +71,24 @@ public class StartController {
         String playerName = playerNameField.getText().trim();
         String serverIP = serverIpField.getText().trim();
 
-
         if (playerName.isEmpty()) {
             statusLabel.setText("Bitte Spielernamen eingeben.");
             return;
         }
-
         if (serverIP.isEmpty()) {
             statusLabel.setText("Bitte Server-IP eingeben.");
             return;
         }
 
         try {
-
             int port = Integer.parseInt(portField.getText().trim());
-
 
             if (port < 1 || port > 65535) {
                 statusLabel.setText("Ungültige Portnummer.");
                 return;
             }
 
-            statusLabel.setText("Eingaben sind gültig.");
-
-            // TODO: Establish a connection to the server.
+            connectToServer(serverIP, port);
 
         } catch (NumberFormatException e) {
             statusLabel.setText("Portnummer muss eine Zahl sein.");
@@ -115,8 +111,8 @@ public class StartController {
             statusLabel.setText("Bitte Spielernamen eingeben.");
             return;
         }
-
         try {
+
             // Load the quiz view from the FXML file.
             FXMLLoader loader = new FXMLLoader(Main.class.getResource("quiz-view.fxml"));
 
@@ -133,5 +129,34 @@ public class StartController {
         } catch (IOException e) {
             statusLabel.setText("Quizfenster konnte nicht geladen werden.");
         }
+    }
+
+    private void connectToServer(String serverIP, int port) {
+        connectButton.setDisable(true);
+        statusLabel.setText("Verbindung wird aufgebaut ...");
+        Task<Void> connetionTask = new Task<>() {
+
+            @Override
+            protected Void call() throws IOException {
+                QuizClient client = new QuizClient();
+                try {
+                    client.connect(serverIP, port);
+                }finally {
+                    client.close();
+                }
+                return null;
+            }
+        };
+        connetionTask.setOnSucceeded(event -> {statusLabel.setText("TCP-Verbindungstest erfolgreich.");
+            connectButton.setDisable(false);
+        });
+        connetionTask.setOnFailed(event -> {statusLabel.setText("Verbindung zum Server fehlgeschlagen.");
+        connectButton.setDisable(false);
+        });
+        Thread thread = new Thread(connetionTask);
+        thread.setDaemon(true);
+        thread.start();
+
+
     }
 }
