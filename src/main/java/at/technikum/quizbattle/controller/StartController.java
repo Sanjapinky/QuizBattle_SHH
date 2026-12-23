@@ -21,6 +21,8 @@ import java.io.IOException;
  */
 public class StartController {
 
+    private QuizClient quizClient;
+
     @FXML
     private TextField serverIpField;
 
@@ -75,6 +77,11 @@ public class StartController {
             statusLabel.setText("Bitte Spielernamen eingeben.");
             return;
         }
+
+        if (playerName.contains("|")) {
+            statusLabel.setText("Spielername darf kein | enthalten");
+            return;
+        }
         if (serverIP.isEmpty()) {
             statusLabel.setText("Bitte Server-IP eingeben.");
             return;
@@ -88,7 +95,7 @@ public class StartController {
                 return;
             }
 
-            connectToServer(serverIP, port);
+            connectToServer(playerName, serverIP, port);
 
         } catch (NumberFormatException e) {
             statusLabel.setText("Portnummer muss eine Zahl sein.");
@@ -131,32 +138,90 @@ public class StartController {
         }
     }
 
-    private void connectToServer(String serverIP, int port) {
+    /**
+     * Connects to the server and registers the player
+     * in a background thread.
+     */
+    private void connectToServer(String playerName, String host, int port) {
+
         connectButton.setDisable(true);
+        startButton.setDisable(true);
+
+        playerNameField.setDisable(true);
+        serverIpField.setDisable(true);
+        portField.setDisable(true);
+
         statusLabel.setText("Verbindung wird aufgebaut ...");
-        Task<Void> connetionTask = new Task<>() {
+
+        Task<QuizClient> connectionTask = new Task<>() {
 
             @Override
-            protected Void call() throws IOException {
+            protected QuizClient call() throws IOException {
+
                 QuizClient client = new QuizClient();
+
                 try {
-                    client.connect(serverIP, port);
-                }finally {
-                    client.close();
+                    client.connect(host, port);
+                    client.join(playerName);
+
+                    return client;
+
+                } catch (IOException e) {
+
+                    try {
+                        client.close();
+                    } catch (IOException closeError) {
+                        e.addSuppressed(closeError);
+                    }
+
+                    throw e;
                 }
-                return null;
             }
         };
-        connetionTask.setOnSucceeded(event -> {statusLabel.setText("TCP-Verbindungstest erfolgreich.");
+
+        connectionTask.setOnSucceeded(event -> {
+            quizClient = connectionTask.getValue();
+
+            statusLabel.setText("Angemeldet als: " + playerName);
+            startButton.setText("Warte auf Spielstart");
+
+            playerNameField.getScene().getWindow().setOnCloseRequest(e -> closeConnection());
+        });
+
+        connectionTask.setOnFailed(event -> {
+
+            Throwable error = connectionTask.getException();
+            System.err.println(error);
+
+            statusLabel.setText("Anmeldung fehlgeschlagen: " + error.getMessage());
             connectButton.setDisable(false);
+            startButton.setDisable(false);
+
+            playerNameField.setDisable(false);
+            serverIpField.setDisable(false);
+            portField.setDisable(false);
         });
-        connetionTask.setOnFailed(event -> {statusLabel.setText("Verbindung zum Server fehlgeschlagen.");
-        connectButton.setDisable(false);
-        });
-        Thread thread = new Thread(connetionTask);
+
+        Thread thread = new Thread(connectionTask);
         thread.setDaemon(true);
         thread.start();
-
-
     }
+
+    /**
+     * Closes the active server connection.
+     */
+    private void closeConnection() {
+        if(quizClient == null){
+            return;
+        }
+        try {
+            quizClient.close();
+        } catch (IOException e) {
+            System.err.println("Fehler beim Schließen der Verbindung: " + e.getMessage());
+        }finally {
+            quizClient = null;
+        }
+    }
+
+
 }
