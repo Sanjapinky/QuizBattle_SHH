@@ -1,9 +1,16 @@
+
 package at.technikum.quizbattle.controller;
 
 import at.technikum.quizbattle.Main;
+import at.technikum.quizbattle.network.QuizClient;
+
+import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
+import javafx.beans.property.IntegerProperty;
+import javafx.beans.property.SimpleIntegerProperty;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
-import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -12,12 +19,19 @@ import javafx.scene.control.ToggleGroup;
 import javafx.stage.Stage;
 
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 
-/**
- * Controls the quiz view, answer selection, score display
- * and navigation to the result view.
- */
 public class QuizController {
+
+    private QuizClient quizClient;
+
+    private final IntegerProperty currentQuestion =
+            new SimpleIntegerProperty(0);
+
+    private final IntegerProperty totalQuestions =
+            new SimpleIntegerProperty(0);
+
     @FXML
     private Label playerLabel;
 
@@ -51,38 +65,44 @@ public class QuizController {
     @FXML
     private Label statusLabel;
 
-    /**
-     * Initializes the quiz view after loading the FXML file.
-     */
     @FXML
     private void initialize() {
-        playerLabel.setText("Spieler: Sanja");
+        playerLabel.setText("Spieler:");
         scoreLabel.setText("Punkte: 0");
-        progressLabel.setText("Frage 1 von 5");
+        questionLabel.setText("Warte auf Quizfrage ...");
 
-        // Temporary sample question for local GUI testing.
-        // TODO: Receive quiz questions from the server.
-        showQuestion("Was bedeutet JVM?",
-                "Java Virtual Machine",
-                "Java Variable Method",
-                "Java Visual Manager",
-                "Java Verified Module");
-        updateScore(0);
-        updateProgress(1, 5);
+        progressLabel.textProperty().bind(
+                Bindings.format(
+                        "Frage %d/%d",
+                        currentQuestion,
+                        totalQuestions
+                )
+        );
+
+        setAnswersDisabled(true);
     }
 
-    /**
-     * Displays a new question with four answer options
-     * and enables answer selection.
-     *
-     * @param question the question text
-     * @param a the first answer option
-     * @param b the second answer option
-     * @param c the third answer option
-     * @param d the fourth answer option
-     */
-    public void showQuestion(String question, String a, String b, String c, String d) {
+    public void startNetworkGame(
+            QuizClient client,
+            int questionId,
+            int total
+    ) {
+        this.quizClient = client;
+
+        updateProgress(questionId, total);
+
+        listenForServerMessages();
+    }
+
+    public void showQuestion(
+            String question,
+            String a,
+            String b,
+            String c,
+            String d
+    ) {
         questionLabel.setText(question);
+
         answerA.setText(a);
         answerB.setText(b);
         answerC.setText(c);
@@ -90,97 +110,279 @@ public class QuizController {
 
         answerGroup.selectToggle(null);
 
-        answerA.setDisable(false);
-        answerB.setDisable(false);
-        answerC.setDisable(false);
-        answerD.setDisable(false);
-
-        submitButton.setDisable(false);
+        setAnswersDisabled(false);
         statusLabel.setText("");
     }
 
-    /**
-     * Validates the selected answer and prevents
-     * multiple submissions for the same question.
-     */
     @FXML
-    private void onSubmitAnswer()  {
-        RadioButton selectedAnswer = (RadioButton)  answerGroup.getSelectedToggle();
+    private void onSubmitAnswer() {
 
-        // Check if an answer has been selected.
-        if (selectedAnswer == null) {
-            statusLabel.setText("Bitte eine Antwort auswählen.\n");
+        if (quizClient == null) {
+            statusLabel.setText("Keine Serververbindung.");
             return;
         }
-        statusLabel.setText("Ausgewählte Antwort: " + selectedAnswer.getText());
 
-        // TODO: Send the selected answer to the server.
-        // Disable further submissions for the current question.
-        submitButton.setDisable(true);
+        RadioButton selectedAnswer =
+                (RadioButton) answerGroup.getSelectedToggle();
 
-        answerA.setDisable(true);
-        answerB.setDisable(true);
-        answerC.setDisable(true);
-        answerD.setDisable(true);
+        if (selectedAnswer == null) {
+            statusLabel.setText("Bitte eine Antwort auswählen.");
+            return;
+        }
 
+        int answerIndex;
+
+        if (selectedAnswer == answerA) {
+            answerIndex = 0;
+        } else if (selectedAnswer == answerB) {
+            answerIndex = 1;
+        } else if (selectedAnswer == answerC) {
+            answerIndex = 2;
+        } else {
+            answerIndex = 3;
+        }
+
+        setAnswersDisabled(true);
+
+        statusLabel.setText("Warte auf andere Spieler ...");
+
+        int questionId = currentQuestion.get();
+
+        QuizClient client = quizClient;
+
+        Task<Void> answerTask = new Task<>() {
+
+            @Override
+            protected Void call() throws IOException {
+                client.sendAnswer(questionId, answerIndex);
+                return null;
+            }
+        };
+
+        answerTask.setOnFailed(event -> {
+            statusLabel.setText(
+                    "Fehler beim Senden der Antwort: "
+                            + answerTask.getException().getMessage()
+            );
+
+            setAnswersDisabled(true);
+            closeConnection();
+        });
+
+        Thread thread = new Thread(answerTask);
+        thread.setDaemon(true);
+        thread.start();
     }
 
-    /**
-     * Displays the current player's name.
-     *
-     * @param playerName the name of the player
-     */
+    private void listenForServerMessages() {
+
+        QuizClient client = quizClient;
+
+        Task<Void> listenerTask = new Task<>() {
+
+            @Override
+            protected Void call() throws IOException {
+
+                String message;
+
+                while ((message = client.receiveMessage()) != null) {
+
+                    String[] parts = message.split("\\|", -1);
+
+                    switch (parts[0]) {
+
+                        case "QUESTION":
+
+                            if (parts.length != 7) {
+                                throw new IOException(
+                                        "Ungültiges Frageformat."
+                                );
+                            }
+
+                            int questionId =
+                                    Integer.parseInt(parts[1]);
+
+                            String question = decode(parts[2]);
+                            String a = decode(parts[3]);
+                            String b = decode(parts[4]);
+                            String c = decode(parts[5]);
+                            String d = decode(parts[6]);
+
+                            Platform.runLater(() -> {
+
+                                QuizController.this.updateProgress(
+                                        questionId,
+                                        totalQuestions.get()
+                                );
+
+                                showQuestion(question, a, b, c, d);
+                            });
+
+                            break;
+
+                        case "SCORE":
+
+                            if (parts.length != 2) {
+                                throw new IOException(
+                                        "Ungültiges Punkteformat."
+                                );
+                            }
+
+                            int score = Integer.parseInt(parts[1]);
+
+                            Platform.runLater(() -> {
+                                updateScore(score);
+
+                                statusLabel.setText(
+                                        "Warte auf andere Spieler ..."
+                                );
+                            });
+
+                            break;
+
+                        case "RESULT":
+
+                            if (parts.length != 5) {
+                                throw new IOException(
+                                        "Ungültiges Ergebnisformat."
+                                );
+                            }
+
+                            String winner = decode(parts[1]);
+                            int finalScore = Integer.parseInt(parts[2]);
+                            int total = Integer.parseInt(parts[3]);
+                            String ranking = decode(parts[4]);
+
+                            Platform.runLater(() -> {
+
+                                setAnswersDisabled(true);
+
+                                openResultView(
+                                        winner,
+                                        finalScore,
+                                        total,
+                                        ranking
+                                );
+
+                                closeConnection();
+                            });
+
+                            return null;
+
+                        case "ERROR":
+
+                            String error = message.substring(6);
+
+                            Platform.runLater(() ->
+                                    statusLabel.setText(error)
+                            );
+
+                            break;
+
+                        default:
+
+                            throw new IOException(
+                                    "Unbekannte Servernachricht."
+                            );
+                    }
+                }
+
+                throw new IOException(
+                        "Server hat die Verbindung geschlossen."
+                );
+            }
+        };
+
+        listenerTask.setOnFailed(event -> {
+
+            statusLabel.setText(
+                    "Verbindung verloren: "
+                            + listenerTask.getException().getMessage()
+            );
+
+            setAnswersDisabled(true);
+            closeConnection();
+        });
+
+        Thread thread = new Thread(listenerTask);
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private void setAnswersDisabled(boolean disabled) {
+        answerA.setDisable(disabled);
+        answerB.setDisable(disabled);
+        answerC.setDisable(disabled);
+        answerD.setDisable(disabled);
+        submitButton.setDisable(disabled);
+    }
+
     public void setPlayerName(String playerName) {
-        playerLabel.setText("Spieler" + playerName);
+        playerLabel.setText("Spieler: " + playerName);
     }
 
-
-    /**
-     * Updates the player's current score.
-     *
-     * @param score the current number of points
-     */
     public void updateScore(int score) {
         scoreLabel.setText("Punkte: " + score);
     }
 
-
-    /**
-     * Updates the question progress display.
-     *
-     * @param current the current question number
-     * @param total the total number of questions
-     */
     public void updateProgress(int current, int total) {
-        progressLabel.setText("Frage " + current + "/" + total);
+        currentQuestion.set(current);
+        totalQuestions.set(total);
     }
 
-
-    /**
-     * Opens the result view and passes the final game results
-     * to the ResultController.
-     *
-     * @param winner the winner or tie message
-     * @param score the player's final score
-     * @param totalQuestions the total number of questions
-     * @param ranking the results of all players
-     */
-    public void openResultView(String winner, int score, int totalQuestions, String ranking) {
+    public void openResultView(
+            String winner,
+            int score,
+            int totalQuestions,
+            String ranking
+    ) {
         try {
-            FXMLLoader loader = new FXMLLoader(Main.class.getResource("result-view.fxml"));
+            FXMLLoader loader = new FXMLLoader(
+                    Main.class.getResource("result-view.fxml")
+            );
+
             Scene scene = new Scene(loader.load(), 800, 600);
 
-            // Pass the game results to the ResultController.
             ResultController controller = loader.getController();
-            controller.showResult(winner, score, totalQuestions,ranking);
 
-            // Get the current window and replace its scene.
-            Stage stage = (Stage) submitButton.getScene().getWindow();
+            controller.showResult(
+                    winner,
+                    score,
+                    totalQuestions,
+                    ranking
+            );
+
+            Stage stage =
+                    (Stage) submitButton.getScene().getWindow();
+
             stage.setScene(scene);
 
         } catch (IOException e) {
-            statusLabel.setText("Ergebnisfenster konnte nicht geladen werden.");
+
+            statusLabel.setText(
+                    "Ergebnisfenster konnte nicht geladen werden."
+            );
         }
     }
 
+    private static String decode(String value) {
+        return URLDecoder.decode(value, StandardCharsets.UTF_8);
+    }
+
+    private void closeConnection() {
+
+        if (quizClient == null) {
+            return;
+        }
+
+        try {
+            quizClient.close();
+
+        } catch (IOException e) {
+            System.err.println(e.getMessage());
+
+        } finally {
+            quizClient = null;
+        }
+    }
 }
