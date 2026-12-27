@@ -1,3 +1,4 @@
+
 package at.technikum.quizbattle.network;
 
 import java.io.BufferedReader;
@@ -13,24 +14,31 @@ import java.nio.charset.StandardCharsets;
  * Manages the TCP connection and communication with the quiz server.
  */
 public class QuizClient {
+
     private Socket socket;
     private BufferedReader reader;
     private BufferedWriter writer;
-
 
     /**
      * Establishes a TCP connection to the server.
      */
     public void connect(String host, int port) throws IOException {
         socket = new Socket();
-        socket.connect(new InetSocketAddress(host, port),5000);
+        socket.connect(new InetSocketAddress(host, port), 5000);
         socket.setSoTimeout(5000);
 
         reader = new BufferedReader(
-                new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8)
+                new InputStreamReader(
+                        socket.getInputStream(),
+                        StandardCharsets.UTF_8
+                )
         );
+
         writer = new BufferedWriter(
-                new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8)
+                new OutputStreamWriter(
+                        socket.getOutputStream(),
+                        StandardCharsets.UTF_8
+                )
         );
     }
 
@@ -38,11 +46,14 @@ public class QuizClient {
      * Registers the player on the server.
      */
     public void join(String playerName) throws IOException {
-        sendMessage("JOIN|"+playerName);
+        sendMessage("JOIN|" + playerName);
+
         String response = receiveMessage();
 
-        if(response == null) {
-            throw new IOException("Server hat die Verbindung geschlossen.");
+        if (response == null) {
+            throw new IOException(
+                    "Server hat die Verbindung geschlossen."
+            );
         }
 
         if (response.startsWith("ERROR|")) {
@@ -54,17 +65,23 @@ public class QuizClient {
         }
 
         socket.setSoTimeout(0);
-
     }
 
+    /**
+     * Requests the server to start the quiz.
+     */
+    public void requestStart() throws IOException {
+        sendMessage("START");
+    }
 
     /**
      * Sends the selected answer to the server.
      */
-    public void sendAnswer(int questionId, int optionNumber) throws IOException {
-        writer.write("ANSWER|" + questionId + "|" + optionNumber);
-    }
+    public void sendAnswer(int questionId, int optionNumber)
+            throws IOException {
 
+        sendMessage("ANSWER|" + questionId + "|" + optionNumber);
+    }
 
     /**
      * Receives a message from the server.
@@ -76,7 +93,9 @@ public class QuizClient {
     /**
      * Sends a complete protocol message.
      */
-    private synchronized  void sendMessage(String message) throws IOException {
+    private synchronized void sendMessage(String message)
+            throws IOException {
+
         writer.write(message);
         writer.newLine();
         writer.flush();
